@@ -16,7 +16,7 @@ wrangler deploy                   # 記下 https://track-link.<帳號>.workers.d
 之後開啟 Pages 網站，填入 Worker 位址與管理密碼。
 
 ## 設定（wrangler.toml）
-- `SHOW_NOTICE`：1 = 點擊時先顯示告知頁再前往；0 = 直接轉址
+- `SHOW_NOTICE`：0 = 直接轉址（預設）；1 = 點擊時先顯示告知頁再前往
 - `RETENTION_DAYS`：IP 紀錄保留天數
 
 ## 隱私

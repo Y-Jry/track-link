@@ -94,8 +94,8 @@ async function follow(req, env, code) {
     env.DB.prepare("UPDATE links SET clicks=clicks+1 WHERE code=?").bind(code),
     env.DB.prepare("INSERT INTO hits(code,ip,ts) VALUES(?,?,?)").bind(code, ip, now()),
   ]);
-  // SHOW_NOTICE=0 時直接 302；預設先顯示告知頁，再自動前往
-  if (env.SHOW_NOTICE === "0") return Response.redirect(link.url, 302);
+  // 預設直接 302；SHOW_NOTICE=1 時先顯示告知頁，再自動前往
+  if (env.SHOW_NOTICE !== "1") return Response.redirect(link.url, 302);
   const host = esc(new URL(link.url).hostname);
   const href = esc(link.url);
   const html = `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

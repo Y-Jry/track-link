@@ -9,5 +9,5 @@ database_id = "填入 wrangler d1 create track 回傳的 database_id"
 
 [vars]
 ALLOWED_ORIGIN = "*"
-SHOW_NOTICE = "1"
+SHOW_NOTICE = "0"
 RETENTION_DAYS = "90"
