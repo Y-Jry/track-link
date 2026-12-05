@@ -1,0 +1,13 @@
+name = "track-link"
+main = "index.js"
+compatibility_date = "2026-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "track"
+database_id = "填入 wrangler d1 create track 回傳的 database_id"
+
+[vars]
+ALLOWED_ORIGIN = "*"
+SHOW_NOTICE = "1"
+RETENTION_DAYS = "90"
