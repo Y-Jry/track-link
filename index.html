@@ -133,7 +133,7 @@ footer{background:var(--carbon);color:var(--paper);padding:24px;font-size:12px}
         <button class="cta" type="submit">建立短網址</button>
       </form>
       <div class="tokrow">
-        <input type="url" id="api" placeholder="Worker 位址 https://track-link.xxx.workers.dev" aria-label="Worker 位址">
+        <input type="hidden" id="api">
         <input type="password" id="tok" placeholder="管理密碼" autocomplete="current-password" aria-label="管理密碼">
         <span class="small">密碼是部署 Worker 時設定的 ADMIN_TOKEN，只存在這個分頁。</span>
       </div>
