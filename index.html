@@ -170,10 +170,11 @@ footer{background:var(--carbon);color:var(--paper);padding:24px;font-size:12px}
 const $=s=>document.querySelector(s);
 const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const fmt=ts=>new Date(ts*1000).toLocaleString('zh-TW',{hour12:false});
-let token=sessionStorage.getItem('tk')||'';
-let base='';try{base=localStorage.getItem('api')||''}catch(e){}
+const DEFAULT_API='https://track-link.pixel9profold20240813.workers.dev';
+let token=localStorage.getItem('tk')||'';
+let base='';try{base=localStorage.getItem('api')||DEFAULT_API}catch(e){base=DEFAULT_API}
 $('#tok').value=token;$('#api').value=base;
-function setCfg(){token=$('#tok').value.trim();base=$('#api').value.trim().replace(/\/+$/,'');sessionStorage.setItem('tk',token);try{localStorage.setItem('api',base)}catch(e){}}
+function setCfg(){token=$('#tok').value.trim();base=$('#api').value.trim().replace(/\/+$/,'');try{localStorage.setItem('tk',token);localStorage.setItem('api',base)}catch(e){}}
 
 async function api(path,opt={}){
   if(!base)throw new Error('請先填入 Worker 位址');
