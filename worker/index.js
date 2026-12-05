@@ -1,10 +1,14 @@
-// Cloudflare Worker + D1：短網址、點擊記錄（時間 / 次數 / IP）
+// Cloudflare Worker + D1：短網址、點擊記錄
+// 記錄：時間 / IP / 國家地區 / ISP / User-Agent / 來源網址 / 是否為機器人 / 主機名稱（背景反查）
 const json = (d, s = 200, h = {}) =>
   new Response(JSON.stringify(d), { status: s, headers: { "Content-Type": "application/json", ...h } });
 const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const now = () => Math.floor(Date.now() / 1000);
 const ALPHA = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => ALPHA[b % ALPHA.length]).join("");
+
+const BOT_RE =
+  /bot|crawl|spider|slurp|facebookexternalhit|facebookcatalog|whatsapp|telegrambot|discordbot|slackbot|skypeuripreview|pinterest|embedly|quora link preview|vkshare|outbrain|ahrefsbot|semrushbot|mj12bot|baiduspider|yandexbot|bingpreview|google-structured-data|w3c_validator|pingdom|headlesschrome/i;
 
 function safeEq(a, b) {
   if (a.length !== b.length) return false;
@@ -14,17 +18,29 @@ function safeEq(a, b) {
 }
 
 let ready;
-function init(env) {
-  ready ??= env.DB.batch([
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS links(code TEXT PRIMARY KEY, url TEXT NOT NULL, clicks INTEGER DEFAULT 0, created INTEGER)"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS hits(code TEXT, ip TEXT, ts INTEGER)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS hits_code ON hits(code, ts)"),
-  ]);
+async function init(env) {
+  if (ready) return ready;
+  ready = (async () => {
+    await env.DB.batch([
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS links(code TEXT PRIMARY KEY, url TEXT NOT NULL, clicks INTEGER DEFAULT 0, created INTEGER)"),
+      env.DB.prepare(
+        "CREATE TABLE IF NOT EXISTS hits(id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, ip TEXT, ts INTEGER, country TEXT, region TEXT, city TEXT, isp TEXT, ua TEXT, referer TEXT, is_bot INTEGER DEFAULT 0, hostname TEXT)"
+      ),
+      env.DB.prepare("CREATE INDEX IF NOT EXISTS hits_code ON hits(code, ts)"),
+    ]);
+    // 相容舊資料庫：逐欄位嘗試新增，欄位已存在的錯誤直接忽略
+    const cols = ["country TEXT", "region TEXT", "city TEXT", "isp TEXT", "ua TEXT", "referer TEXT", "is_bot INTEGER DEFAULT 0", "hostname TEXT"];
+    for (const c of cols) {
+      try {
+        await env.DB.prepare(`ALTER TABLE hits ADD COLUMN ${c}`).run();
+      } catch (e) {}
+    }
+  })();
   return ready;
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const cors = {
       "Access-Control-Allow-Origin": env.ALLOWED_ORIGIN || "*",
       "Access-Control-Allow-Headers": "Content-Type, X-Token",
@@ -36,7 +52,7 @@ export default {
       await init(env);
       if (u.pathname.startsWith("/api/")) return await admin(req, env, u, cors);
       const code = u.pathname.slice(1);
-      if (code && !code.includes("/")) return await follow(req, env, code);
+      if (code && !code.includes("/")) return await follow(req, env, code, ctx);
       return new Response("TRACK", { status: 200 });
     } catch (e) {
       return json({ error: "伺服器錯誤" }, 500, cors);
@@ -73,7 +89,11 @@ async function admin(req, env, u, cors) {
   if (req.method === "GET" && p[1] === "stats" && p[2]) {
     const link = await env.DB.prepare("SELECT url,clicks FROM links WHERE code=?").bind(p[2]).first();
     if (!link) return json({ error: "找不到這個連結" }, 404, cors);
-    const { results } = await env.DB.prepare("SELECT ip,ts FROM hits WHERE code=? ORDER BY ts DESC LIMIT 500").bind(p[2]).all();
+    const { results } = await env.DB.prepare(
+      "SELECT ip,ts,country,region,city,isp,ua,referer,is_bot,hostname FROM hits WHERE code=? ORDER BY ts DESC LIMIT 500"
+    )
+      .bind(p[2])
+      .all();
     return json({ url: link.url, clicks: link.clicks, hits: results }, 200, cors);
   }
   if (req.method === "DELETE" && p[1] === "links" && p[2]) {
@@ -86,14 +106,45 @@ async function admin(req, env, u, cors) {
   return json({ error: "找不到" }, 404, cors);
 }
 
-async function follow(req, env, code) {
+async function ptrLookup(ip) {
+  try {
+    if (!/^\d+\.\d+\.\d+\.\d+$/.test(ip)) return null;
+    const rev = ip.split(".").reverse().join(".") + ".in-addr.arpa";
+    const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${rev}&type=PTR`, {
+      headers: { Accept: "application/dns-json" },
+    });
+    const d = await r.json();
+    const name = d.Answer && d.Answer[0] && d.Answer[0].data;
+    return name ? name.replace(/\.$/, "") : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function updateHostname(env, id, ip) {
+  const host = await ptrLookup(ip);
+  if (host) await env.DB.prepare("UPDATE hits SET hostname=? WHERE id=?").bind(host, id).run();
+}
+
+async function follow(req, env, code, ctx) {
   const link = await env.DB.prepare("SELECT url FROM links WHERE code=?").bind(code).first();
   if (!link) return new Response("連結不存在", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+
   const ip = req.headers.get("CF-Connecting-IP") || "unknown";
-  await env.DB.batch([
+  const ua = req.headers.get("User-Agent") || "";
+  const referer = req.headers.get("Referer") || "";
+  const cf = req.cf || {};
+  const isBot = BOT_RE.test(ua) ? 1 : 0;
+
+  const res = await env.DB.batch([
     env.DB.prepare("UPDATE links SET clicks=clicks+1 WHERE code=?").bind(code),
-    env.DB.prepare("INSERT INTO hits(code,ip,ts) VALUES(?,?,?)").bind(code, ip, now()),
+    env.DB.prepare(
+      "INSERT INTO hits(code,ip,ts,country,region,city,isp,ua,referer,is_bot) VALUES(?,?,?,?,?,?,?,?,?,?)"
+    ).bind(code, ip, now(), cf.country || "", cf.region || "", cf.city || "", cf.asOrganization || "", ua, referer, isBot),
   ]);
+  const hitId = res[1] && res[1].meta && res[1].meta.last_row_id;
+  if (hitId) ctx.waitUntil(updateHostname(env, hitId, ip));
+
   // 預設直接 302；SHOW_NOTICE=1 時先顯示告知頁，再自動前往
   if (env.SHOW_NOTICE !== "1") return Response.redirect(link.url, 302);
   const host = esc(new URL(link.url).hostname);

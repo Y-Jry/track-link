@@ -76,8 +76,14 @@ h2{font:700 clamp(40px,6vw,64px)/1 var(--ui);letter-spacing:-.01em}
 .row{display:flex;gap:8px;flex-wrap:wrap}
 .hits{background:var(--paper);border:1px solid var(--carbon);border-radius:16px;max-height:240px;overflow:auto}
 .hits table{width:100%;border-collapse:collapse;font-size:13px}
-.hits th,.hits td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--mist)}
+.hits th,.hits td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--mist);vertical-align:top}
 .hits th{position:sticky;top:0;background:var(--paper)}
+.hits.wide{max-height:none}
+.hits.wide table{min-width:980px;white-space:pre-line}
+.statsview{background:var(--sky)}
+.hidebots{display:flex;align-items:center;gap:8px;border:1px solid var(--carbon);border-radius:1600px;background:var(--paper);padding:10px 16px;cursor:pointer}
+.bot-yes{color:var(--ember);font-weight:700}
+.bot-no{color:inherit}
 .empty{grid-column:1/-1;border:1px solid var(--carbon);border-radius:40px;background:var(--sky);padding:40px;font:700 24px/1.2 var(--ui);text-align:center}
 .about .grid{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
 .about h3{font:700 30px/1.1 var(--ui)}
@@ -88,8 +94,8 @@ footer{background:var(--carbon);color:var(--paper);padding:24px;font-size:12px}
 <body>
 
 <div class="marquee" aria-hidden="true"><div class="t">
-  <span>只記錄 時間・點擊次數・IP</span><span>請只用在自己的連結，並告知訪客</span><span>IP 資料 90 天後自動刪除</span><span>只記錄 時間・點擊次數・IP</span><span>請只用在自己的連結，並告知訪客</span><span>IP 資料 90 天後自動刪除</span>
-  <span>只記錄 時間・點擊次數・IP</span><span>請只用在自己的連結，並告知訪客</span><span>IP 資料 90 天後自動刪除</span><span>只記錄 時間・點擊次數・IP</span><span>請只用在自己的連結，並告知訪客</span><span>IP 資料 90 天後自動刪除</span>
+  <span>記錄 時間・IP・位置・ISP・瀏覽器與裝置・機器人偵測</span><span>請只用在自己的連結，並告知訪客</span><span>IP 資料 90 天後自動刪除</span><span>記錄 時間・IP・位置・ISP・瀏覽器與裝置・機器人偵測</span><span>請只用在自己的連結，並告知訪客</span><span>IP 資料 90 天後自動刪除</span>
+  <span>記錄 時間・IP・位置・ISP・瀏覽器與裝置・機器人偵測</span><span>請只用在自己的連結，並告知訪客</span><span>IP 資料 90 天後自動刪除</span><span>記錄 時間・IP・位置・ISP・瀏覽器與裝置・機器人偵測</span><span>請只用在自己的連結，並告知訪客</span><span>IP 資料 90 天後自動刪除</span>
 </div></div>
 
 <nav class="wrap">
@@ -125,7 +131,7 @@ footer{background:var(--carbon);color:var(--paper);padding:24px;font-size:12px}
       <div class="sticker s4" aria-hidden="true">+1</div>
       <h1>TRACK</h1>
     </div>
-    <p class="tag">貼上網址，拿到短連結。每次點擊只記錄時間和 IP。</p>
+    <p class="tag">貼上網址，拿到短連結。每次點擊都會留下完整紀錄。</p>
 
     <div class="panel">
       <form id="form">
@@ -153,11 +159,27 @@ footer{background:var(--carbon);color:var(--paper);padding:24px;font-size:12px}
   </div>
 </section>
 
+<section class="statsview" id="statsview" style="display:none">
+  <div class="wrap">
+    <div class="head">
+      <div>
+        <h2 id="sv-title">紀錄</h2>
+        <p class="small" id="sv-sub"></p>
+      </div>
+      <div class="row">
+        <label class="hidebots small"><input type="checkbox" id="sv-hidebots">隱藏機器人</label>
+        <button class="ghost" id="sv-close" type="button">返回連結列表</button>
+      </div>
+    </div>
+    <div class="hits wide" id="sv-table"></div>
+  </div>
+</section>
+
 <section class="about" id="about">
   <div class="wrap">
     <div class="head"><h2>說明</h2></div>
     <div class="grid">
-      <article class="card paper"><h3>記錄什麼</h3><p>每次點擊的時間、來源 IP，以及該連結的累計點擊次數。不記錄瀏覽器、裝置或位置。</p></article>
+      <article class="card paper"><h3>記錄什麼</h3><p>時間、IP、國家地區、ISP、主機名稱、瀏覽器／系統／裝置、來源網址，並自動標記疑似機器人的點擊。</p></article>
       <article class="card mint"><h3>怎麼用</h3><p>輸入密碼、貼上網址、建立短連結。把短連結給別人，之後在「我的連結」按「查看紀錄」。</p></article>
       <article class="card lav"><h3>隱私提醒</h3><p>IP 屬於個人資料。請只用在自己的連結、事先告知訪客，並定期刪除。紀錄預設保留 90 天。</p></article>
     </div>
@@ -192,6 +214,76 @@ async function copy(text,btn){
 const btn=(t,f)=>{const b=h('button','ghost',t);b.type='button';b.onclick=()=>f(b);return b};
 const empty=t=>h('div','empty',t);
 
+function uaInfo(ua){
+  if(!ua)return{browser:'—',os:'—',device:'—'};
+  let os='其他';
+  if(/windows/i.test(ua))os='Windows';
+  else if(/iphone|ipad|ipod/i.test(ua))os='iOS';
+  else if(/mac os x/i.test(ua))os='macOS';
+  else if(/android/i.test(ua))os='Android';
+  else if(/linux/i.test(ua))os='Linux';
+  let browser='其他';
+  if(/edg\//i.test(ua))browser='Edge';
+  else if(/crios/i.test(ua))browser='Chrome(iOS)';
+  else if(/fxios/i.test(ua))browser='Firefox(iOS)';
+  else if(/chrome\//i.test(ua))browser='Chrome';
+  else if(/firefox\//i.test(ua))browser='Firefox';
+  else if(/safari\//i.test(ua)&&!/chrome|crios/i.test(ua))browser='Safari';
+  else if(/whatsapp/i.test(ua))browser='WhatsApp 內建';
+  else if(/facebookexternalhit|facebookcatalog/i.test(ua))browser='Facebook 機器人';
+  else if(/telegrambot/i.test(ua))browser='Telegram 機器人';
+  else if(/discordbot/i.test(ua))browser='Discord 機器人';
+  else if(/slackbot/i.test(ua))browser='Slack 機器人';
+  else if(/bot|spider|crawl/i.test(ua))browser='其他機器人';
+  let device='桌面';
+  if(/ipad|tablet/i.test(ua))device='平板';
+  else if(/mobile|iphone|android/i.test(ua))device='手機';
+  return{browser,os,device};
+}
+
+let svHits=[],svBig=null;
+function renderSV(){
+  const hide=$('#sv-hidebots').checked;
+  const rows=svHits.filter(x=>!hide||!x.is_bot);
+  const wrap=$('#sv-table');
+  if(!rows.length){wrap.replaceChildren(empty(hide?'沒有非機器人的紀錄。':'還沒有人點擊。'));return}
+  const t=h('table'),hd=h('tr');
+  ['時間','IP','位置','ISP ／ 主機名稱','瀏覽器 ／ 系統 ／ 裝置','來源網址','機器人'].forEach(x=>hd.append(h('th',null,x)));
+  t.append(hd);
+  rows.forEach(x=>{
+    const info=uaInfo(x.ua);
+    const loc=[x.country,x.region,x.city].filter(Boolean).join(' ／ ')||'—';
+    const ispHost=(x.isp||'—')+(x.hostname?'\n'+x.hostname:'');
+    const tr=h('tr');
+    tr.append(
+      h('td',null,fmt(x.ts)),
+      h('td',null,x.ip),
+      h('td',null,loc),
+      h('td',null,ispHost),
+      h('td',null,info.browser+' ／ '+info.os+' ／ '+info.device),
+      h('td',null,x.referer||'—'),
+      h('td',x.is_bot?'bot-yes':'bot-no',x.is_bot?'是':'否')
+    );
+    t.append(tr);
+  });
+  wrap.replaceChildren(t);
+}
+function showStats(l,bigEl){
+  svBig=bigEl;
+  $('#sv-title').textContent='紀錄：'+l.code;
+  $('#sv-sub').textContent=l.url;
+  $('#statsview').style.display='block';
+  $('#sv-table').replaceChildren(h('p','small','載入中…'));
+  api('/api/stats/'+l.code).then(d=>{
+    svHits=d.hits;
+    if(svBig)svBig.textContent=d.clicks;
+    renderSV();
+    $('#statsview').scrollIntoView({behavior:'smooth'});
+  }).catch(e=>{$('#sv-table').replaceChildren(empty(e.message))});
+}
+$('#sv-hidebots').addEventListener('change',renderSV);
+$('#sv-close').onclick=()=>{$('#statsview').style.display='none';$('#links').scrollIntoView({behavior:'smooth'})};
+
 function card(l,i){
   const c=h('article','card '+['mint','lav','blue','paper'][i%4]);
   const top=h('div','top');top.append(h('span','code',l.code),h('span','small',fmt(l.created)));
@@ -199,24 +291,9 @@ function card(l,i){
   const url=h('p','url',l.url);url.title=l.url;
   const short=base+'/'+l.code;
   const row=h('div','row');
-  let panel=null;
   row.append(
     btn('複製短網址',b=>copy(short,b)),
-    btn('查看紀錄',async b=>{
-      if(panel){panel.remove();panel=null;b.textContent='查看紀錄';return}
-      try{
-        const d=await api('/api/stats/'+l.code);
-        big.textContent=d.clicks;
-        panel=h('div','hits');
-        if(!d.hits.length){panel.append(h('p','small','還沒有人點擊。'));panel.firstChild.style.padding='12px'}
-        else{
-          const t=h('table'),hd=h('tr');hd.append(h('th',null,'時間'),h('th',null,'IP'));t.append(hd);
-          d.hits.forEach(x=>{const r=h('tr');r.append(h('td',null,fmt(x.ts)),h('td',null,x.ip));t.append(r)});
-          panel.append(t);
-        }
-        c.append(panel);b.textContent='收起紀錄';
-      }catch(e){b.textContent=e.message}
-    }),
+    btn('查看紀錄',()=>showStats(l,big)),
     btn('刪除',async()=>{
       if(!confirm('刪除 '+l.code+' 與它的所有紀錄？'))return;
       try{await api('/api/links/'+l.code,{method:'DELETE'});load()}catch(e){$('#msg').textContent=e.message}
