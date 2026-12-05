@@ -11,7 +11,7 @@ wrangler login
 cd worker
 wrangler d1 create track          # 把 database_id 填進 wrangler.toml
 wrangler secret put ADMIN_TOKEN   # 輸入你的管理密碼
-wrangler deploy                   # 記下 https://track-link.<帳號>.workers.dev
+wrangler deploy                   # 記下 https://go.<子網域>.workers.dev
 ```
 之後開啟 Pages 網站，填入 Worker 位址與管理密碼。
 
