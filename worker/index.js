@@ -10,6 +10,10 @@ const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) 
 const BOT_RE =
   /bot|crawl|spider|slurp|facebookexternalhit|facebookcatalog|whatsapp|telegrambot|discordbot|slackbot|skypeuripreview|pinterest|embedly|quora link preview|vkshare|outbrain|ahrefsbot|semrushbot|mj12bot|baiduspider|yandexbot|bingpreview|google-structured-data|w3c_validator|pingdom|headlesschrome/i;
 
+// 這些是通訊 App／社群平台用來產生連結預覽卡片的爬蟲，認得到就回傳含 og 標籤的頁面
+const PREVIEW_BOT_RE =
+  /facebookexternalhit|facebookcatalog|whatsapp|telegrambot|discordbot|slackbot|skypeuripreview|twitterbot|linkedinbot|pinterest|embedly|vkshare|line\//i;
+
 function safeEq(a, b) {
   if (a.length !== b.length) return false;
   let r = 0;
@@ -106,6 +110,45 @@ async function admin(req, env, u, cors) {
   return json({ error: "找不到" }, 404, cors);
 }
 
+function absolutize(u, base) {
+  try {
+    return new URL(u, base).href;
+  } catch (e) {
+    return "";
+  }
+}
+
+async function fetchPreviewMeta(targetUrl, ua) {
+  const fallback = { title: new URL(targetUrl).hostname, desc: "", image: "" };
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4000);
+    const resp = await fetch(targetUrl, {
+      headers: { "User-Agent": ua || "Mozilla/5.0 (compatible; LinkPreviewBot/1.0)" },
+      redirect: "follow",
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    const html = await resp.text();
+    const pick = (re) => {
+      const m = html.match(re);
+      return m ? m[1].trim() : "";
+    };
+    const ogTitle = pick(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']*)["']/i);
+    const titleTag = pick(/<title[^>]*>([^<]*)<\/title>/i);
+    const ogDesc = pick(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']*)["']/i);
+    const metaDesc = pick(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']/i);
+    const ogImage = pick(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']*)["']/i);
+    return {
+      title: ogTitle || titleTag || fallback.title,
+      desc: ogDesc || metaDesc || "",
+      image: ogImage ? absolutize(ogImage, resp.url || targetUrl) : "",
+    };
+  } catch (e) {
+    return fallback;
+  }
+}
+
 async function ptrLookup(ip) {
   try {
     if (!/^\d+\.\d+\.\d+\.\d+$/.test(ip)) return null;
@@ -144,6 +187,25 @@ async function follow(req, env, code, ctx) {
   ]);
   const hitId = res[1] && res[1].meta && res[1].meta.last_row_id;
   if (hitId) ctx.waitUntil(updateHostname(env, hitId, ip));
+
+  // 社群/通訊 App 的預覽機器人：回傳含 og 標籤的頁面，讓它們抓得到標題、描述、縮圖
+  if (PREVIEW_BOT_RE.test(ua)) {
+    const meta = await fetchPreviewMeta(link.url, ua);
+    const href = esc(link.url);
+    const title = esc(meta.title);
+    const desc = esc(meta.desc);
+    const imgTag = meta.image ? `<meta property="og:image" content="${esc(meta.image)}">\n<meta name="twitter:image" content="${esc(meta.image)}">` : "";
+    const html = `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8">
+<title>${title}</title>
+<meta property="og:title" content="${title}">
+<meta property="og:description" content="${desc}">
+<meta property="og:url" content="${href}">
+<meta name="twitter:card" content="${meta.image ? "summary_large_image" : "summary"}">
+${imgTag}
+<meta http-equiv="refresh" content="0;url=${href}">
+</head><body><a href="${href}">${title}</a></body></html>`;
+    return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+  }
 
   // 預設直接 302；SHOW_NOTICE=1 時先顯示告知頁，再自動前往
   if (env.SHOW_NOTICE !== "1") return Response.redirect(link.url, 302);
